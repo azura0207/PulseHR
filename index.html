@@ -1,0 +1,457 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PulseHR — Dashboard Wellbeing Karyawan</title>
+  <meta name="description" content="AI Agent dashboard untuk analisis wellbeing dan work-life balance karyawan per divisi.">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<!-- ═══════════════════════════════════════════════════════════════
+     HEADER
+══════════════════════════════════════════════════════════════════ -->
+<header class="app-header">
+  <div class="header-brand">
+    <div class="brand-icon" aria-hidden="true">💚</div>
+    <div class="brand-text">
+      <h1 class="brand-title">PulseHR</h1>
+      <p class="brand-tagline">Dashboard Wellbeing & Work-Life Balance Karyawan</p>
+    </div>
+  </div>
+
+  <div class="header-controls">
+    <div class="filter-group">
+      <label for="filterDiv" class="sr-only">Filter Divisi</label>
+      <select id="filterDiv" aria-label="Filter divisi">
+        <option value="all">Semua Divisi</option>
+      </select>
+      <label for="filterMonthStart" class="sr-only">Bulan Mulai</label>
+      <input type="month" id="filterMonthStart" aria-label="Bulan mulai">
+      <span class="filter-sep" aria-hidden="true">—</span>
+      <label for="filterMonthEnd" class="sr-only">Bulan Akhir</label>
+      <input type="month" id="filterMonthEnd" aria-label="Bulan akhir">
+    </div>
+
+    <div class="data-actions">
+      <button id="uploadCSV" class="btn btn-secondary" aria-label="Upload file CSV">📂 Upload CSV</button>
+      <input type="file" id="fileInput" accept=".csv" class="sr-only" aria-label="Pilih file CSV">
+      <button id="resetData" class="btn btn-outline" aria-label="Reset ke data contoh">🔄 Reset</button>
+      <span id="dataSource" class="data-source-label" aria-live="polite">Dataset bawaan</span>
+    </div>
+
+    <button id="btnTour" class="btn btn-secondary btn-sm" aria-label="Mulai tur panduan">🗺️ Tur</button>
+    <button id="darkModeToggle" class="btn btn-icon" aria-label="Toggle mode gelap">🌙</button>
+  </div>
+</header>
+
+<!-- Error CSV -->
+<div id="csvError" class="csv-error hidden" role="alert" aria-live="assertive"></div>
+
+<!-- ═══════════════════════════════════════════════════════════════
+     TWO-COLUMN LAYOUT
+══════════════════════════════════════════════════════════════════ -->
+<div class="app-layout">
+
+<!-- ── LEFT COLUMN: Dashboard ──────────────────────────────────── -->
+<main class="app-main" id="dashboardContent">
+
+  <!-- Empty State -->
+  <div id="emptyState" class="section empty-state hidden" aria-live="polite">
+    <p>😕 Tidak ada data untuk filter yang dipilih.</p>
+    <button class="btn btn-primary" onclick="document.getElementById('resetData').click()">Reset Filter</button>
+  </div>
+
+  <!-- ── KPI Cards ─────────────────────────────────────────────── -->
+  <section class="section kpi-section" id="sec-kpi" aria-label="Indikator Utama (KPI)">
+    <div class="section-header">
+      <div>
+        <h2 class="section-title">📊 Indikator Utama
+          <span class="glossary-tip" tabindex="0" aria-label="Penjelasan Wellbeing Score">ⓘ
+            <span class="tip-content">Wellbeing Score (0–100) = 60% survei karyawan + 40% beban kerja. Semakin tinggi semakin baik.</span>
+          </span>
+        </h2>
+        <p class="section-subtitle">Periode bulan terakhir pada filter aktif</p>
+      </div>
+    </div>
+    <div class="kpi-grid">
+      <div class="kpi-card" id="kpi-wb">
+        <div class="kpi-icon" aria-hidden="true">❤️</div>
+        <div class="kpi-label">Rata-rata Wellbeing</div>
+        <div class="kpi-value" aria-live="polite">—</div>
+        <div class="kpi-sub" aria-live="polite">memuat...</div>
+      </div>
+      <div class="kpi-card" id="kpi-risk">
+        <div class="kpi-icon" aria-hidden="true">⚠️</div>
+        <div class="kpi-label">Divisi Berisiko
+          <span class="glossary-tip" tabindex="0" aria-label="Penjelasan Flag Risiko">ⓘ
+            <span class="tip-content">Divisi yang memenuhi ≥2 kriteria burnout: lembur >30 jam, stres ≥3,8, cuti <30%, atau skor turun ≥10 poin dalam 3 bulan.</span>
+          </span>
+        </div>
+        <div class="kpi-value" aria-live="polite">—</div>
+        <div class="kpi-sub" aria-live="polite">memuat...</div>
+      </div>
+      <div class="kpi-card" id="kpi-ot">
+        <div class="kpi-icon" aria-hidden="true">🕐</div>
+        <div class="kpi-label">Rata-rata Lembur</div>
+        <div class="kpi-value" aria-live="polite">—</div>
+        <div class="kpi-sub" aria-live="polite">memuat...</div>
+      </div>
+      <div class="kpi-card" id="kpi-leave">
+        <div class="kpi-icon" aria-hidden="true">🏖️</div>
+        <div class="kpi-label">Cuti Tidak Terpakai</div>
+        <div class="kpi-value" aria-live="polite">—</div>
+        <div class="kpi-sub" aria-live="polite">memuat...</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── Division Cards ──────────────────────────────────────── -->
+  <section class="section" id="sec-divisions" aria-label="Wellbeing per Divisi">
+    <div class="section-header">
+      <div>
+        <h2 class="section-title">🏢 Wellbeing per Divisi
+          <span class="glossary-tip" tabindex="0" aria-label="Penjelasan Status">ⓘ
+            <span class="tip-content">Status: 🟢 Sehat ≥70 · 🟡 Waspada 50–69 · 🔴 Risiko &lt;50. Diurutkan dari yang terburuk.</span>
+          </span>
+        </h2>
+        <p class="section-subtitle">Skor, status, dan tren — diurutkan terburuk → terbaik</p>
+      </div>
+    </div>
+    <div id="divisionCards" class="division-grid" role="list" aria-label="Kartu divisi"></div>
+  </section>
+
+  <!-- ── Heatmap ──────────────────────────────────────────────── -->
+  <section class="section" id="sec-heatmap" aria-label="Heatmap Divisi x Bulan">
+    <div class="section-header">
+      <div>
+        <h2 class="section-title">🗓️ Heatmap Divisi × Bulan</h2>
+        <p class="section-subtitle">Hover untuk detail, klik sel untuk bertanya ke agent</p>
+      </div>
+    </div>
+    <div class="heatmap-scroll">
+      <div id="heatmapGrid" class="heatmap-grid" aria-label="Heatmap wellbeing per divisi per bulan"></div>
+    </div>
+    <div class="heatmap-legend" aria-label="Legenda status">
+      <span class="legend-item"><span class="legend-dot legend-sehat" aria-hidden="true"></span> Sehat (≥70)</span>
+      <span class="legend-item"><span class="legend-dot legend-waspada" aria-hidden="true"></span> Waspada (50–69)</span>
+      <span class="legend-item"><span class="legend-dot legend-risiko" aria-hidden="true"></span> Risiko (&lt;50)</span>
+    </div>
+  </section>
+
+  <!-- ── Charts ──────────────────────────────────────────────── -->
+  <section class="section charts-section" id="sec-charts" aria-label="Grafik Analisis">
+    <div class="charts-grid">
+      <div class="chart-card chart-full">
+        <div class="chart-header">
+          <h2 class="chart-title">📈 Tren Wellbeing per Bulan</h2>
+          <p class="chart-subtitle">Perkembangan skor per divisi sepanjang periode</p>
+        </div>
+        <div class="chart-container">
+          <canvas id="lineChart" aria-label="Grafik tren wellbeing per bulan" role="img"></canvas>
+        </div>
+      </div>
+      <div class="chart-card">
+        <div class="chart-header">
+          <h2 class="chart-title">📊 Perbandingan Divisi</h2>
+          <p class="chart-subtitle">Skor bulan terakhir</p>
+        </div>
+        <div class="chart-container">
+          <canvas id="barChart" aria-label="Grafik perbandingan wellbeing per divisi" role="img"></canvas>
+        </div>
+      </div>
+      <div class="chart-card">
+        <div class="chart-header">
+          <h2 class="chart-title">🔗 Lembur vs Kepuasan
+            <span class="glossary-tip" tabindex="0" aria-label="Penjelasan Korelasi">ⓘ
+              <span class="tip-content">Korelasi (r): |r|&lt;0,3 lemah · 0,3–0,6 sedang · &gt;0,6 kuat. Negatif = satu naik, lain turun.</span>
+            </span>
+          </h2>
+          <p class="chart-subtitle">Rata-rata divisi-bulan + nilai r</p>
+        </div>
+        <div class="chart-container">
+          <canvas id="scatterChart" aria-label="Scatter plot lembur vs kepuasan kerja" role="img"></canvas>
+        </div>
+        <p id="scatterR" class="chart-r-value" aria-live="polite"></p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── Compare Two Divisions ───────────────────────────────── -->
+  <section class="section" id="sec-compare" aria-label="Perbandingan Dua Divisi">
+    <div class="section-header">
+      <div>
+        <h2 class="section-title">⚖️ Perbandingan Dua Divisi</h2>
+        <p class="section-subtitle">Radar chart + tabel metrik side-by-side</p>
+      </div>
+    </div>
+    <div class="compare-controls">
+      <label for="compareA" class="sr-only">Divisi A</label>
+      <select id="compareA" aria-label="Divisi pertama untuk dibandingkan"></select>
+      <span class="compare-vs" aria-hidden="true">vs</span>
+      <label for="compareB" class="sr-only">Divisi B</label>
+      <select id="compareB" aria-label="Divisi kedua untuk dibandingkan"></select>
+      <button class="btn btn-primary btn-sm" onclick="Compare.renderComparison(state.divMonthData)">Bandingkan</button>
+    </div>
+    <div class="compare-layout">
+      <div class="table-wrapper">
+        <table id="compareTable" class="data-table" aria-label="Tabel perbandingan metrik dua divisi">
+          <thead>
+            <tr>
+              <th scope="col">Metrik</th>
+              <th scope="col" id="compareHeaderA">Divisi A</th>
+              <th scope="col" id="compareHeaderB">Divisi B</th>
+              <th scope="col">Selisih</th>
+              <th scope="col">Lebih Baik</th>
+            </tr>
+          </thead>
+          <tbody><tr><td colspan="5" class="empty-row">Memuat data...</td></tr></tbody>
+        </table>
+        <div id="compareConclusion" aria-live="polite"></div>
+      </div>
+      <div>
+        <div class="radar-container">
+          <canvas id="radarChart" aria-label="Radar chart perbandingan 8 metrik dua divisi" role="img"></canvas>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── What-if Simulation ────────────────────────────────────── -->
+  <section class="section" id="sec-whatif" aria-label="Simulasi Kebijakan What-if">
+    <div class="section-header">
+      <div>
+        <h2 class="section-title">🎛️ Simulasi Kebijakan
+          <span class="glossary-tip" tabindex="0" aria-label="Penjelasan Simulasi">ⓘ
+            <span class="tip-content">Simulasi What-if: estimasi dampak pengurangan lembur/kerja akhir pekan menggunakan regresi linear dari data historis. Bukan kepastian.</span>
+          </span>
+        </h2>
+        <p class="section-subtitle">Proyeksikan dampak pengurangan beban kerja</p>
+      </div>
+    </div>
+    <div class="whatif-controls">
+      <div class="form-group">
+        <label for="whatifDiv">Divisi</label>
+        <select id="whatifDiv" aria-label="Pilih divisi untuk simulasi">
+          <option value="">Semua Divisi</option>
+        </select>
+      </div>
+      <div class="form-group slider-group">
+        <label for="sliderOT">Kurangi Lembur: <strong id="sliderOTVal">0%</strong></label>
+        <input type="range" id="sliderOT" min="0" max="50" value="0" step="5"
+          aria-label="Persentase pengurangan lembur" aria-valuemin="0" aria-valuemax="50" aria-valuenow="0">
+        <div class="slider-labels" aria-hidden="true"><span>0%</span><span>25%</span><span>50%</span></div>
+      </div>
+      <div class="form-group slider-group">
+        <label for="sliderWE">Kurangi Kerja Akhir Pekan: <strong id="sliderWEVal">0%</strong></label>
+        <input type="range" id="sliderWE" min="0" max="50" value="0" step="5"
+          aria-label="Persentase pengurangan kerja akhir pekan" aria-valuemin="0" aria-valuemax="50" aria-valuenow="0">
+        <div class="slider-labels" aria-hidden="true"><span>0%</span><span>25%</span><span>50%</span></div>
+      </div>
+    </div>
+    <div id="whatifResults" class="whatif-results" aria-live="polite" aria-label="Hasil proyeksi simulasi">
+      <p class="empty-row">Atur slider untuk melihat proyeksi perubahan skor.</p>
+    </div>
+    <p class="whatif-disclaimer" role="note">
+      ⚠️ <strong>Estimasi berbasis pola data historis</strong>, bukan kepastian. Gunakan sebagai bahan pertimbangan, bukan keputusan tunggal.
+    </p>
+  </section>
+
+  <!-- ── Burnout Risk Table ────────────────────────────────────── -->
+  <section class="section" id="sec-burnout" aria-label="Tabel Risiko Burnout">
+    <div class="section-header">
+      <div>
+        <h2 class="section-title">🔴 Tabel Risiko Burnout</h2>
+        <p class="section-subtitle">Divisi yang memenuhi ≥2 kriteria burnout pada periode aktif</p>
+      </div>
+    </div>
+    <div class="table-wrapper">
+      <table id="burnoutTable" class="data-table" aria-label="Tabel risiko burnout per divisi">
+        <thead>
+          <tr>
+            <th scope="col">Divisi</th>
+            <th scope="col">Skor</th>
+            <th scope="col">Kriteria Terpenuhi</th>
+            <th scope="col">Alasan</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td colspan="4" class="empty-row">Memuat data...</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ── Report / Export ──────────────────────────────────────── -->
+  <section class="section" id="sec-report" aria-label="Ekspor Laporan">
+    <div class="section-header">
+      <div>
+        <h2 class="section-title">📄 Ekspor Laporan</h2>
+        <p class="section-subtitle">Unduh laporan PDF atau data ringkasan CSV</p>
+      </div>
+    </div>
+    <div class="report-buttons">
+      <button id="btnPrintReport" class="btn btn-primary" aria-label="Cetak laporan sebagai PDF">
+        🖨️ Unduh Laporan (PDF)
+      </button>
+      <button id="btnDownloadCSV" class="btn btn-secondary" aria-label="Unduh CSV ringkasan divisi">
+        📥 Unduh CSV Ringkasan
+      </button>
+    </div>
+    <p style="font-size:0.8rem;color:var(--text-muted);margin-top:0.5rem;">
+      Laporan berisi KPI, tabel divisi, divisi berisiko, insight otomatis, dan catatan metodologi & privasi.
+      CSV berisi agregat per divisi-bulan tanpa data individu.
+    </p>
+  </section>
+
+  <!-- ── Metodologi & Privasi ──────────────────────────────────── -->
+  <section class="section methodology-section" aria-label="Metodologi dan Privasi">
+    <div class="section-header">
+      <h2 class="section-title">📐 Metodologi & Privasi</h2>
+      <button id="btnMethodology" class="btn btn-sm btn-outline" aria-expanded="false" aria-controls="methodologyPanel">
+        Tampilkan / Sembunyikan
+      </button>
+    </div>
+    <div id="methodologyPanel" class="info-panel hidden" role="complementary">
+      <div class="methodology-grid">
+        <div class="method-block">
+          <h3>Rumus Wellbeing Score (0–100)</h3>
+          <pre class="formula"><code>Komponen Survei (bobot 60%):
+  avg = (6−stress + satisfaction + wlb + manager_support) / 4
+  survey_score = (avg − 1) / 4 × 100
+
+Komponen Beban Kerja (bobot 40%):
+  overtime_score  = max(0, 100 − overtime_hours × 2.5)
+  weekend_score   = max(0, 100 − weekend_days × 20)
+  leave_score     = min(100, kumulatif_cuti / jatah_prorata × 100)
+  workload_score  = (overtime_score + weekend_score + leave_score) / 3
+
+Skor Akhir:
+  wellbeing = 0.6 × survey_score + 0.4 × workload_score</code></pre>
+        </div>
+        <div class="method-block">
+          <h3>Status Wellbeing</h3>
+          <ul class="status-legend">
+            <li><span class="dot dot-sehat" aria-hidden="true"></span> <strong>Sehat</strong> — Skor ≥ 70</li>
+            <li><span class="dot dot-waspada" aria-hidden="true"></span> <strong>Waspada</strong> — Skor 50–69</li>
+            <li><span class="dot dot-risiko" aria-hidden="true"></span> <strong>Risiko</strong> — Skor &lt; 50</li>
+          </ul>
+          <h3 style="margin-top:1rem">Kriteria Burnout Flag (≥2 kriteria)</h3>
+          <ol class="criteria-list">
+            <li>Rata-rata lembur &gt; 30 jam/bulan</li>
+            <li>Rata-rata stres ≥ 3,8 (skala 1–5)</li>
+            <li>Pemakaian cuti &lt; 30% dari jatah pro-rata</li>
+            <li>Wellbeing turun ≥ 10 poin dalam 3 bulan terakhir</li>
+          </ol>
+        </div>
+        <div class="method-block">
+          <h3>Korelasi Pearson (r)</h3>
+          <p>Mengukur hubungan linear antara dua variabel.</p>
+          <ul><li>|r| &lt; 0,3 → lemah</li><li>0,3–0,6 → sedang</li><li>|r| &gt; 0,6 → kuat</li></ul>
+        </div>
+        <div class="method-block">
+          <h3>🔒 Pernyataan Privasi</h3>
+          <ul>
+            <li>Dataset yang digunakan adalah <strong>data sintetis</strong>, bukan data karyawan asli.</li>
+            <li>ID karyawan <strong>tidak pernah ditampilkan</strong> di antarmuka.</li>
+            <li>Semua hasil ditampilkan <strong>agregat per divisi</strong>.</li>
+            <li>Tujuan alat ini adalah <strong>mendukung kesejahteraan</strong>, bukan mengawasi individu.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+</main><!-- end .app-main -->
+
+<!-- ── RIGHT COLUMN: Agent Sidebar ─────────────────────────────── -->
+<aside class="agent-sidebar" id="agentSidebar" aria-label="PulseHR AI Agent">
+  <div class="agent-section">
+    <div class="section-header" style="margin-bottom:0.5rem">
+      <h2 class="agent-section-title">🤖 PulseHR Agent</h2>
+      <div class="agent-actions">
+        <button id="btnRefreshInsights" class="btn btn-sm btn-outline" aria-label="Perbarui insight otomatis">🔄 Perbarui</button>
+        <button id="btnAboutAgent" class="btn btn-sm btn-outline" aria-expanded="false" aria-controls="aboutAgentPanel">ℹ️ Tentang</button>
+        <button id="chatFabClose" class="btn btn-sm btn-icon chat-fab-close" aria-label="Tutup panel agent">✕</button>
+      </div>
+    </div>
+
+    <!-- Panel Tentang Agent -->
+    <div id="aboutAgentPanel" class="info-panel hidden" role="complementary" aria-label="Profil AI Agent">
+      <h3 class="info-panel-title">🤖 Profil AI Agent</h3>
+      <div id="agentProfileContent">Memuat...</div>
+    </div>
+
+    <!-- Example question chips -->
+    <div class="chip-list" role="list" aria-label="Contoh pertanyaan">
+      <span class="chip-label">Contoh:</span>
+      <button class="chip" data-q="Divisi mana yang work-life balance-nya paling buruk" role="listitem">WLB terburuk</button>
+      <button class="chip" data-q="Bagaimana tren wellbeing divisi Sales sepanjang tahun" role="listitem">Tren Sales</button>
+      <button class="chip" data-q="Apakah lembur berpengaruh terhadap kepuasan kerja" role="listitem">Korelasi lembur</button>
+      <button class="chip" data-q="Kenapa divisi Sales masuk kategori risiko" role="listitem">Kenapa Sales risiko</button>
+      <button class="chip" data-q="Apa rekomendasi untuk divisi Operasional" role="listitem">Rekomendasi Operasional</button>
+      <button class="chip" data-q="Buatkan ringkasan kondisi perusahaan bulan ini" role="listitem">Ringkasan</button>
+      <button class="chip" data-q="Siapa karyawan yang paling sering lembur" role="listitem">Siapa paling lembur</button>
+    </div>
+
+    <!-- Chat messages -->
+    <div id="chatMessages" class="chat-messages" role="log" aria-label="Riwayat percakapan" aria-live="polite"></div>
+
+    <!-- Chat input -->
+    <div class="chat-input-row">
+      <label for="chatInput" class="sr-only">Ketik pertanyaan Anda</label>
+      <input type="text" id="chatInput" class="chat-input"
+        placeholder="Tanya tentang wellbeing divisi..."
+        autocomplete="off" aria-label="Input pertanyaan untuk AI Agent">
+      <button id="btnSend" class="btn btn-primary" aria-label="Kirim pertanyaan">Kirim</button>
+    </div>
+  </div>
+</aside>
+
+</div><!-- end .app-layout -->
+
+<!-- Floating Chat Button (mobile only) -->
+<button id="chatFab" class="chat-fab" aria-label="Buka panel AI Agent" aria-expanded="false">🤖</button>
+
+<!-- ═══════════════════════════════════════════════════════════════
+     FOOTER
+══════════════════════════════════════════════════════════════════ -->
+<footer class="app-footer">
+  <p>PulseHR · Capstone Project Hacktiv8 × IBM · Azura Aria Mohamad</p>
+</footer>
+
+<!-- Scripts — urutan: data → analytics → charts → agent → app → fitur baru → tour -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js" crossorigin="anonymous"></script>
+<script src="js/data.js"></script>
+<script src="js/analytics.js"></script>
+<script src="js/charts.js"></script>
+<script src="js/agent.js"></script>
+<script src="js/app.js"></script>
+<script src="js/report.js"></script>
+<script src="js/compare.js"></script>
+<script src="js/heatmap.js"></script>
+<script src="js/tour.js"></script>
+
+<!-- Wire up new feature buttons after all scripts loaded -->
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+  // Report buttons
+  document.getElementById('btnPrintReport')?.addEventListener('click', function() {
+    if (window.Report) Report.generatePrintReport();
+  });
+  document.getElementById('btnDownloadCSV')?.addEventListener('click', function() {
+    if (window.Report) Report.downloadSummaryCSV();
+  });
+  // Compare dropdowns
+  document.getElementById('compareA')?.addEventListener('change', function() {
+    if (window.Compare && window.state) Compare.renderComparison(state.divMonthData);
+  });
+  document.getElementById('compareB')?.addEventListener('change', function() {
+    if (window.Compare && window.state) Compare.renderComparison(state.divMonthData);
+  });
+});
+</script>
+
+</body>
+</html>
