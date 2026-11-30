@@ -149,6 +149,15 @@ Skor Akhir = 0.6 × survey_score + 0.4 × workload_score
 - **Fix 3** Tombol "Tentang" sekarang toggle eksklusif: membuka About menyembunyikan chip/pesan/input; menutupnya mengembalikan chat \+ menggeser fokus ke chatInput; label tombol berubah menjadi "← Kembali ke Chat" saat terbuka.  
 - **Fix 4** Division cards menggunakan grid seimbang: 6 kolom (desktop) → 3×2 (≤1024px) → 2 kolom (≤640px).
 
+### Iterasi 4 (heatmap rewrite — table + multi-metrik)
+
+- **Fix A** Penyebab misalignment ditemukan dan diperbaiki: `heatmap.js` beralih dari layout CSS grid div ke `<table>` semantik (`<thead>/<tbody>/<th scope>/<td>`). Alignment selalu tepat secara struktural tanpa perlu menghitung jumlah kolom secara manual.
+- **Fitur B1** Dropdown pemilih metrik: **Wellbeing Score / Lembur / Stres / Cuti Terpakai** — setiap metrik memiliki ambang warna dan label legenda sendiri. Legenda diperbarui otomatis saat metrik berubah (`updateLegend()`).
+- **Fitur B2** Penanda penurunan tajam `▼` (superscript merah) muncul di sel Wellbeing Score yang turun ≥10 poin dari bulan sebelumnya, disertai info detail di tooltip ("turun X.X poin").
+- **Fitur B3** Kolom **Rata-rata** di ujung kanan: rata-rata periode per divisi dengan kelas warna sesuai metrik, plus tanda panah tren `↑ → ↓` (threshold ±3 poin) yang disesuaikan berdasarkan apakah metrik bersifat *higher-is-better* atau *lower-is-better*.
+- **CSS** Semua rule `.heatmap-grid` (CSS grid) diganti dengan `.heatmap-table`, `.hm-th-corner`, `.hm-th-month`, `.hm-th-div`, `.hm-th-avg`, `.hm-td`, `.hm-avg`, `.hm-drop`, `.hm-trend-arrow`, beserta `.heatmap-controls` untuk baris dropdown.
+- **HTML** Dropdown `<select id="heatmapMetric">` ditambahkan di atas tabel; legenda diberi `id="heatmapLegend"` agar dapat diperbarui oleh JS.
+
 ---
 
 ## Teknologi

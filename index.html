@@ -130,10 +130,18 @@
         <p class="section-subtitle">Hover untuk detail, klik sel untuk bertanya ke agent</p>
       </div>
     </div>
-    <div class="heatmap-scroll">
-      <div id="heatmapGrid" class="heatmap-grid" aria-label="Heatmap wellbeing per divisi per bulan"></div>
+    <!-- Metric selector -->
+    <div class="heatmap-controls">
+      <label for="heatmapMetric">Tampilkan metrik:</label>
+      <select id="heatmapMetric" aria-label="Pilih metrik heatmap">
+        <!-- opsi diisi oleh heatmap.js setupMetricSelector() -->
+      </select>
     </div>
-    <div class="heatmap-legend" aria-label="Legenda status">
+    <div class="heatmap-scroll">
+      <div id="heatmapGrid" aria-label="Heatmap per divisi per bulan"></div>
+    </div>
+    <div id="heatmapLegend" class="heatmap-legend" aria-label="Legenda status">
+      <!-- diisi oleh heatmap.js updateLegend() -->
       <span class="legend-item"><span class="legend-dot legend-sehat" aria-hidden="true"></span> Sehat (≥70)</span>
       <span class="legend-item"><span class="legend-dot legend-waspada" aria-hidden="true"></span> Waspada (50–69)</span>
       <span class="legend-item"><span class="legend-dot legend-risiko" aria-hidden="true"></span> Risiko (&lt;50)</span>

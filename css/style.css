@@ -277,25 +277,111 @@ input[type="month"]:focus, select:focus { outline: 2px solid var(--accent); outl
 
 /* ── Heatmap ─────────────────────────────────────────────────────── */
 .heatmap-scroll { overflow-x: auto; }
-.heatmap-grid {
-  display: grid;
-  grid-template-columns: 100px repeat(var(--hm-cols, 12), minmax(52px, 1fr));
-  gap: 3px;
+
+/* Metric selector row above the table */
+.heatmap-controls {
+  display: flex; align-items: center; gap: 0.65rem; margin-bottom: 0.75rem; flex-wrap: wrap;
+}
+.heatmap-controls label { font-size: 0.85rem; font-weight: 500; color: var(--text); white-space: nowrap; }
+.heatmap-controls select { font-size: 0.82rem; }
+
+/* Table layout — replaces the old CSS grid approach */
+.heatmap-table {
+  border-collapse: separate;
+  border-spacing: 3px;
   min-width: 600px;
+  width: 100%;
+  font-size: 0.75rem;
+  table-layout: auto;
 }
-.hm-cell { display: flex; align-items: center; justify-content: center; padding: 6px 4px; border-radius: 4px; font-size: 0.75rem; min-height: 36px; }
-.hm-corner { background: transparent; }
-.hm-header { background: var(--surface-alt); font-size: 0.72rem; font-weight: 600; color: var(--text-muted); }
-.hm-row-label { justify-content: flex-start; font-weight: 600; font-size: 0.8rem; padding-left: 4px; }
+
+/* Corner cell (top-left blank) */
+.hm-th-corner {
+  min-width: 108px; width: 108px;
+  background: transparent;
+  position: sticky; left: 0; z-index: 3;
+}
+
+/* Month header cells */
+.hm-th-month {
+  min-width: 52px; padding: 5px 4px;
+  background: var(--surface-alt);
+  color: var(--text-muted); font-size: 0.72rem; font-weight: 600;
+  text-align: center; white-space: nowrap;
+  border-radius: 4px;
+}
+
+/* Average header cell */
+.hm-th-avg {
+  min-width: 72px; padding: 5px 6px;
+  background: var(--surface-alt);
+  color: var(--text-muted); font-size: 0.72rem; font-weight: 600;
+  text-align: center; white-space: nowrap;
+  border-left: 2px solid var(--border);
+  border-radius: 4px;
+}
+
+/* Division label cell (sticky left) */
+.hm-th-div {
+  min-width: 108px; width: 108px;
+  padding: 6px 8px;
+  background: var(--surface);
+  color: var(--text); font-weight: 600; font-size: 0.8rem;
+  text-align: left; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; max-width: 108px;
+  position: sticky; left: 0; z-index: 2;
+  border-right: 1px solid var(--border);
+}
+
+/* Data cell base */
+.hm-td {
+  padding: 6px 5px;
+  text-align: center; vertical-align: middle;
+  border-radius: 4px;
+  font-weight: 700;
+  min-width: 52px;
+}
+
+/* Average column cell */
+.hm-avg {
+  min-width: 72px;
+  border-left: 2px solid var(--border);
+  display: table-cell; /* needed alongside flex-free context */
+  white-space: nowrap;
+}
+
+/* Interactive data cells */
 .hm-data {
-  cursor: pointer; font-weight: 700; border: 1px solid transparent;
+  cursor: pointer;
+  border: 1px solid transparent;
   transition: transform 0.1s, box-shadow 0.1s;
+  position: relative;
 }
-.hm-data:hover, .hm-data:focus { transform: scale(1.1); box-shadow: 0 2px 8px rgba(0,0,0,.2); outline: 2px solid var(--accent); z-index: 2; }
+.hm-data:hover, .hm-data:focus {
+  transform: scale(1.12);
+  box-shadow: 0 2px 8px rgba(0,0,0,.2);
+  outline: 2px solid var(--accent);
+  z-index: 2;
+}
+
+/* Color classes — shared by data cells and avg cell */
 .hm-sehat   { background: var(--sehat-bg);   color: var(--sehat);   border-color: var(--sehat); }
 .hm-waspada { background: var(--waspada-bg); color: var(--waspada); border-color: var(--waspada); }
 .hm-risiko  { background: var(--risiko-bg);  color: var(--risiko);  border-color: var(--risiko); }
-.hm-empty   { background: var(--surface-alt); color: var(--text-light); }
+.hm-empty   { background: var(--surface-alt); color: var(--text-light); font-weight: 400; }
+
+/* Sharp-drop marker (▼) inside a cell */
+.hm-drop {
+  font-size: 0.6rem; vertical-align: super;
+  color: var(--risiko); margin-left: 1px;
+}
+
+/* Trend arrow in the avg column */
+.hm-trend-arrow {
+  display: inline-block; margin-left: 3px;
+  font-size: 0.8rem; font-weight: 700;
+  vertical-align: middle;
+}
 
 /* Heatmap Legend */
 .heatmap-legend { display: flex; gap: 1rem; align-items: center; margin-top: 0.75rem; flex-wrap: wrap; font-size: 0.8rem; }
@@ -319,6 +405,7 @@ input[type="month"]:focus, select:focus { outline: 2px solid var(--accent); outl
 .tip-waspada { background: var(--waspada-bg); color: var(--waspada); }
 .tip-risiko  { background: var(--risiko-bg);  color: var(--risiko); }
 .tip-detail  { color: var(--text-muted); font-size: 0.75rem; margin-top: 2px; }
+.tip-drop    { color: var(--risiko); font-size: 0.75rem; margin-top: 2px; font-weight: 600; }
 .tip-hint    { font-size: 0.72rem; color: var(--accent); margin-top: 4px; font-style: italic; }
 
 /* ── Compare Section ─────────────────────────────────────────────── */
@@ -595,7 +682,7 @@ input[type="month"]:focus, select:focus { outline: 2px solid var(--accent); outl
   .whatif-div { grid-column: 1 / -1; }
   .whatif-arrow { grid-column: 1 / -1; text-align: center; }
   .chat-messages { max-height: 320px; }
-  .heatmap-grid { font-size: 0.7rem; }
+  .heatmap-table { font-size: 0.7rem; }
 }
 
 @media (max-width: 400px) {
