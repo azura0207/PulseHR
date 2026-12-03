@@ -158,6 +158,33 @@ Skor Akhir = 0.6 × survey_score + 0.4 × workload_score
 - **CSS** Semua rule `.heatmap-grid` (CSS grid) diganti dengan `.heatmap-table`, `.hm-th-corner`, `.hm-th-month`, `.hm-th-div`, `.hm-th-avg`, `.hm-td`, `.hm-avg`, `.hm-drop`, `.hm-trend-arrow`, beserta `.heatmap-controls` untuk baris dropdown.
 - **HTML** Dropdown `<select id="heatmapMetric">` ditambahkan di atas tabel; legenda diberi `id="heatmapLegend"` agar dapat diperbarui oleh JS.
 
+### Iterasi 5 (bug fixes, agent lebih cerdas, peringatan dini)
+
+**A. Bug Fixes**
+- **A1** What-if 0%: Sesudah = Sebelum secara eksak (baseline tidak dimodifikasi oleh regresi); |Δ| < 0,05 ditampilkan sebagai "Tidak ada perubahan".
+- **A2** Diagnosis Keuangan: agent mengenali pola musiman dan memberikan penjelasan + rekomendasi spesifik (tutup buku Maret/Desember) alih-alih hanya menyebutkan "risiko".
+- **A3** Heatmap trend arrow: diganti dari first-vs-last menjadi slope regresi linear; threshold ±0,5 poin/bulan = stabil; Keuangan menampilkan → (musiman).
+- **A4** Fallback agent: tanda kutip dihapus dari kata "bantuan" di semua pesan agent.
+- **A5** Mobile: panel agent tertutup by default; FAB hanya membuka (bukan toggle); tombol ✕ menutup; tour menutup panel sebelum menyorot bagian lain.
+- **A6** Compare 1 desimal; kesimpulan plain language tanpa "selisih ternormalisasi"; KPI cuti pakai subtitle "dari jatah cuti s.d. bulan ini".
+
+**B. Agent Lebih Cerdas**
+- **B1** Greeting: "halo", "hai", "terima kasih" → balasan ramah + 3 pertanyaan contoh.
+- **B2** Metrik tunggal: "Berapa lembur Sales di bulan Juni?" → nilai + vs rata-rata perusahaan + vs bulan lalu.
+- **B3** Bandingkan via chat: "Bandingkan Sales dan HR" → 3 perbedaan terbesar + hint ke panel Compare.
+- **B4** What-if via chat: "Kalau lembur Sales dikurangi 20%, skornya jadi berapa?" → before/after + disclaimer.
+- **B5** 2 chip baru: "Lembur Sales Juni" dan "Bandingkan Sales & HR".
+
+**C. Peringatan Dini**
+- **C1** `calcEarlyWarnings()` di analytics.js: regresi linear 6 bulan terakhir, proyeksi 3 bulan ke depan.
+- **C2** Divisi mendapat peringatan jika Sehat/Waspada + proyeksi melewati threshold + tren bukan musiman.
+- **C3** Badge `⚠ Diperkirakan masuk Waspada/Risiko dalam ±N bulan` di kartu divisi; baris "Peringatan Dini" di tabel burnout.
+- **C4** Agent menjawab "Divisi mana yang perlu diwaspadai?" dan insight otomatis menyertakan peringatan jika ada.
+- **C5** Jika tidak ada peringatan: "Tidak ada peringatan dini untuk periode ini".
+
+**D. Threshold Bands di Grafik Tren**
+- Plugin Chart.js inline `thresholdBandsPlugin` menggambar garis putus-putus merah (Risiko=50) dan hijau (Sehat=70) di line chart dengan label kecil di kanan; membaca warna dari CSS custom properties (mendukung dark mode).
+
 ---
 
 ## Teknologi

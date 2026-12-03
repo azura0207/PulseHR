@@ -244,22 +244,53 @@ function render(divMonthData) {
       >${displayVal}${dropMarker}</td>`;
     });
 
-    // Kolom rata-rata + tren
+    // Kolom rata-rata + tren (A3: gunakan slope regresi linear, bukan first vs last)
     const avg = values.length > 0 ? values.reduce((a, b) => a + b, 0) / values.length : null;
     let trendArrow = '';
     let trendClass = '';
-    if (firstVal !== null && lastVal !== null) {
-      const diff = lastVal - firstVal;
-      const threshold = 3;
-      if (diff > threshold) {
-        trendArrow = metric.higher ? '↑' : '↓'; // lebih tinggi ke arah mana?
-        trendClass = metric.higher ? 'trend-up' : 'trend-down';
-      } else if (diff < -threshold) {
-        trendArrow = metric.higher ? '↓' : '↑';
-        trendClass = metric.higher ? 'trend-down' : 'trend-up';
-      } else {
-        trendArrow = '→';
-        trendClass = 'trend-neutral';
+    let seasonalLabel = '';
+
+    if (values.length >= 2) {
+      // Hitung slope regresi linear atas semua nilai dalam periode
+      const xs = values.map((_, i) => i + 1);
+      const ys = values;
+      const meanX = xs.reduce((a, b) => a + b, 0) / xs.length;
+      const meanY = ys.reduce((a, b) => a + b, 0) / ys.length;
+      let num = 0, den = 0;
+      for (let i = 0; i < xs.length; i++) {
+        num += (xs[i] - meanX) * (ys[i] - meanY);
+        den += (xs[i] - meanX) ** 2;
+      }
+      const slope = den === 0 ? 0 : num / den; // poin per bulan
+
+      // Periksa apakah pola musiman (hanya relevan untuk Wellbeing)
+      if (metric.key === 'wellbeing') {
+        const divDataForSeason = lastDivMonthData
+          ? lastDivMonthData.filter(d => d.division === div)
+          : [];
+        if (divDataForSeason.length >= 4 && window.Analytics && Analytics.isSeasonal(divDataForSeason)) {
+          trendArrow = '→';
+          trendClass = 'trend-neutral';
+          seasonalLabel = ' mus.'; // label "musiman" pendek
+        }
+      }
+
+      // Jika bukan musiman, gunakan slope untuk menentukan arah
+      if (!seasonalLabel) {
+        // Threshold: ±0.5 poin/bulan = stabil
+        const SLOPE_THRESHOLD = 0.5;
+        const isUp = slope > SLOPE_THRESHOLD;
+        const isDown = slope < -SLOPE_THRESHOLD;
+        if (isUp) {
+          trendArrow = metric.higher ? '↑' : '↓';
+          trendClass = metric.higher ? 'trend-up' : 'trend-down';
+        } else if (isDown) {
+          trendArrow = metric.higher ? '↓' : '↑';
+          trendClass = metric.higher ? 'trend-down' : 'trend-up';
+        } else {
+          trendArrow = '→';
+          trendClass = 'trend-neutral';
+        }
       }
     }
 
@@ -267,7 +298,7 @@ function render(divMonthData) {
       const avgColorClass = getColorClass(avg, metric);
       html += `<td class="hm-td hm-avg ${avgColorClass}">
         ${avg.toFixed(metric.decimals)}${metric.unit}
-        <span class="${trendClass} hm-trend-arrow" aria-hidden="true">${trendArrow}</span>
+        <span class="${trendClass} hm-trend-arrow" aria-hidden="true">${trendArrow}${seasonalLabel}</span>
       </td>`;
     } else {
       html += `<td class="hm-td hm-avg hm-empty">—</td>`;

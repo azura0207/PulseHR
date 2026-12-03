@@ -84,19 +84,21 @@ function renderTable(dataA, dataB, lastMonth) {
   const tbody = document.querySelector('#compareTable tbody');
   if (!tbody) return;
 
+  // A6: gunakan 1 desimal di semua nilai (bukan 2 desimal)
   tbody.innerHTML = COMPARE_METRICS.map(m => {
     const valA = dataA[m.key];
     const valB = dataB[m.key];
     const diff = valA - valB;
     const aBetter = m.higherBetter ? valA > valB : valA < valB;
     const bBetter = m.higherBetter ? valB > valA : valB < valA;
-    const diffText = diff === 0 ? '—' : (diff > 0 ? '+' : '') + (typeof diff === 'number' ? diff.toFixed(2) : diff);
-    const diffClass = diff === 0 ? '' : aBetter ? 'diff-good' : 'diff-bad';
+    const absDiff = Math.abs(diff);
+    const diffText = absDiff < 0.05 ? '—' : (diff > 0 ? '+' : '') + diff.toFixed(1);
+    const diffClass = absDiff < 0.05 ? '' : aBetter ? 'diff-good' : 'diff-bad';
 
     return `<tr>
       <td class="metric-label">${m.label}</td>
-      <td class="${aBetter ? 'val-better' : ''}">${typeof valA === 'number' ? valA.toFixed(2) : valA}${m.unit}</td>
-      <td class="${bBetter ? 'val-better' : ''}">${typeof valB === 'number' ? valB.toFixed(2) : valB}${m.unit}</td>
+      <td class="${aBetter ? 'val-better' : ''}">${typeof valA === 'number' ? valA.toFixed(1) : valA}${m.unit}</td>
+      <td class="${bBetter ? 'val-better' : ''}">${typeof valB === 'number' ? valB.toFixed(1) : valB}${m.unit}</td>
       <td class="${diffClass}">${diffText}</td>
       <td class="winner-cell">${aBetter ? `✅ ${dataA.division}` : bBetter ? `✅ ${dataB.division}` : '='}</td>
     </tr>`;
@@ -170,48 +172,41 @@ function renderRadar(dataA, dataB) {
 }
 
 /**
- * Buat satu kalimat kesimpulan otomatis.
+ * Buat kesimpulan otomatis dalam bahasa sederhana.
+ * A6: hapus "selisih ternormalisasi"; gunakan kalimat yang mudah dimengerti.
  */
 function renderConclusion(dataA, dataB) {
   const el = document.getElementById('compareConclusion');
   if (!el) return;
 
-  // Cari metrik dengan selisih terbesar (di mana satu divisi kalah)
-  let maxGap = 0;
-  let worstMetric = null;
-  let loser = null;
+  // Cari metrik di mana setiap divisi lebih unggul
+  const aWins = [];
+  const bWins = [];
 
   COMPARE_METRICS.forEach(m => {
     const valA = dataA[m.key] || 0;
     const valB = dataB[m.key] || 0;
-    // Normalisasi ke skala yg sama untuk perbandingan
     const nA = m.normalize(valA);
     const nB = m.normalize(valB);
-    const gap = Math.abs(nA - nB);
-    if (gap > maxGap) {
-      maxGap = gap;
-      worstMetric = m;
-      loser = nA < nB ? dataA.division : dataB.division;
-    }
+    // Hanya hitung selisih yang signifikan (>5 poin ternormalisasi)
+    if (nA - nB > 5) aWins.push(m.label);
+    else if (nB - nA > 5) bWins.push(m.label);
   });
 
-  if (!worstMetric) {
-    el.textContent = `${dataA.division} dan ${dataB.division} memiliki kondisi yang serupa pada periode ini.`;
+  if (aWins.length === 0 && bWins.length === 0) {
+    el.textContent = `${dataA.division} dan ${dataB.division} memiliki kondisi yang hampir sama pada periode ini.`;
     return;
   }
 
-  // Cari semua metrik di mana loser ketinggalan signifikan (>10 poin)
-  const loserDiv = loser;
-  const gaps = COMPARE_METRICS.filter(m => {
-    const v1 = loserDiv === dataA.division ? m.normalize(dataA[m.key] || 0) : m.normalize(dataB[m.key] || 0);
-    const v2 = loserDiv === dataA.division ? m.normalize(dataB[m.key] || 0) : m.normalize(dataA[m.key] || 0);
-    return v2 - v1 > 10;
-  }).map(m => m.label);
+  const parts = [];
+  if (aWins.length > 0) {
+    parts.push(`<strong>${dataA.division}</strong> lebih baik dalam: ${aWins.slice(0, 3).join(', ')}`);
+  }
+  if (bWins.length > 0) {
+    parts.push(`<strong>${dataB.division}</strong> lebih baik dalam: ${bWins.slice(0, 3).join(', ')}`);
+  }
 
-  const winner = loserDiv === dataA.division ? dataB.division : dataA.division;
-  const gapStr = gaps.length > 0 ? gaps.slice(0, 2).join(' dan ') : worstMetric.label;
-
-  el.innerHTML = `<strong>${loserDiv}</strong> tertinggal dari <strong>${winner}</strong> terutama pada metrik <em>${gapStr}</em> (selisih ternormalisasi ${maxGap.toFixed(0)} poin).`;
+  el.innerHTML = parts.join('. ') + '.';
 }
 
 // Ekspor global

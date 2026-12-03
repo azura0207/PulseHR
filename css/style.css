@@ -246,6 +246,21 @@ input[type="month"]:focus, select:focus { outline: 2px solid var(--accent); outl
 .trend-down    { color: var(--risiko); }
 .trend-neutral { color: var(--text-muted); }
 
+/* C3: Badge peringatan dini di kartu divisi */
+.div-warning {
+  font-size: 0.68rem; font-weight: 600; margin-top: 0.4rem;
+  background: var(--waspada-bg); color: var(--waspada);
+  border: 1px solid var(--waspada); border-radius: 4px;
+  padding: 2px 5px; line-height: 1.4;
+}
+
+/* C3: Baris peringatan dini di tabel burnout */
+.early-warning-heading td {
+  background: var(--surface-alt); font-size: 0.82rem;
+  border-top: 2px solid var(--waspada); padding: 0.5rem 1rem;
+}
+.early-warning-row td { background: var(--waspada-bg); }
+
 /* ── Charts ──────────────────────────────────────────────────────── */
 .charts-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
 .chart-full { grid-column: 1 / -1; }

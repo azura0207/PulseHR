@@ -86,6 +86,7 @@ function createTourElements() {
 
 /**
  * Tampilkan langkah ke-idx.
+ * Fix A5: tutup panel agent saat tur menyorot bagian selain agentSidebar.
  */
 function showStep(idx) {
   const step = TOUR_STEPS[idx];
@@ -93,6 +94,11 @@ function showStep(idx) {
 
   const targetEl = document.getElementById(step.target);
   if (!targetEl) { showStep(idx + 1); return; } // skip jika elemen tidak ada
+
+  // A5: Jika bukan langkah agent, pastikan sidebar mobile tertutup agar konten terlihat
+  if (step.target !== 'agentSidebar') {
+    document.getElementById('agentSidebar')?.classList.remove('chat-open');
+  }
 
   // Scroll target ke view
   targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });

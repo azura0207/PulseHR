@@ -27,7 +27,54 @@ function destroyChart(instance) {
 }
 
 /**
- * 1. Line Chart: tren Wellbeing Score per divisi per bulan.
+ * Plugin Chart.js inline untuk menggambar garis threshold horizontal (D).
+ * Menggambar band Risiko (<50) merah dan Sehat (≥70) hijau sebagai garis putus-putus + label.
+ */
+const thresholdBandsPlugin = {
+  id: 'thresholdBands',
+  afterDraw(chart) {
+    const { ctx, chartArea, scales } = chart;
+    if (!chartArea || !scales.y) return;
+    const yScale = scales.y;
+
+    // Ambil warna dari CSS custom properties jika tersedia
+    const style = getComputedStyle(document.documentElement);
+    const colorRisiko  = style.getPropertyValue('--risiko').trim()  || '#dc2626';
+    const colorSehat   = style.getPropertyValue('--sehat').trim()   || '#059669';
+    const colorWaspada = style.getPropertyValue('--waspada').trim() || '#d97706';
+
+    const thresholds = [
+      { value: 50, color: colorRisiko,  label: 'Risiko' },
+      { value: 70, color: colorSehat,   label: 'Sehat' },
+    ];
+
+    ctx.save();
+    thresholds.forEach(({ value, color, label }) => {
+      const y = yScale.getPixelForValue(value);
+      // Garis putus-putus
+      ctx.beginPath();
+      ctx.setLineDash([6, 4]);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.5;
+      ctx.globalAlpha = 0.65;
+      ctx.moveTo(chartArea.left, y);
+      ctx.lineTo(chartArea.right, y);
+      ctx.stroke();
+      // Label kecil di kanan
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = color;
+      ctx.font = 'bold 10px sans-serif';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'bottom';
+      ctx.fillText(`${label} (${value})`, chartArea.right + 4, y + 1);
+    });
+    ctx.restore();
+  },
+};
+
+/**
+ * 1. Line Chart: tren Wellbeing Score per divisi per bulan (D: threshold bands).
  * @param {Object[]} divMonthData - hasil aggregateByDivisionMonth
  */
 function renderLineChart(divMonthData) {
@@ -58,9 +105,13 @@ function renderLineChart(divMonthData) {
   lineChartInstance = new Chart(ctx, {
     type: 'line',
     data: { labels: months, datasets },
+    plugins: [thresholdBandsPlugin],
     options: {
       responsive: true,
       maintainAspectRatio: false,
+      layout: {
+        padding: { right: 60 }, // ruang untuk label threshold di kanan
+      },
       plugins: {
         legend: { position: 'bottom', labels: { font: { size: 12 } } },
         tooltip: {

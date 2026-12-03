@@ -9,6 +9,7 @@ let state = {
   filteredRows: [],    // baris setelah filter divisi + bulan
   divMonthData: [],    // agregat per divisi-bulan
   burnoutFlags: [],    // hasil calcBurnoutFlags
+  earlyWarnings: [],   // hasil calcEarlyWarnings (Iterasi 5)
   divFilter: 'all',
   monthStart: '',
   monthEnd: '',
@@ -114,7 +115,8 @@ function renderKPICards() {
   setKPI('kpi-wb', avgWB.toFixed(1), deltaHtml);
   setKPI('kpi-risk', riskCount, `dari ${lastData.length} divisi`);
   setKPI('kpi-ot', avgOT.toFixed(1) + ' jam', `bulan ${lastMonth}`);
-  setKPI('kpi-leave', unusedLeavePct.toFixed(0) + '%', 'cuti tidak terpakai');
+  // A6: subtitle KPI cuti tidak lagi mengulang label — gunakan subtitle yang informatif
+  setKPI('kpi-leave', unusedLeavePct.toFixed(0) + '%', 'dari jatah cuti s.d. bulan ini');
 }
 
 /**
@@ -145,45 +147,73 @@ function renderDivisionCards() {
     const statusClass = latest.status === 'Sehat' ? 'status-sehat' : latest.status === 'Waspada' ? 'status-waspada' : 'status-risiko';
     const statusIcon = latest.status === 'Sehat' ? '🟢' : latest.status === 'Waspada' ? '🟡' : '🔴';
 
+    // C3: Badge peringatan dini di kartu divisi
+    const warn = state.earlyWarnings.find(w => w.division === div && w.warning);
+    const warnBadge = warn
+      ? `<div class="div-warning" role="alert" aria-label="Peringatan dini ${div}">⚠ Diperkirakan masuk ${warn.nextThreshold === 70 ? 'Waspada' : 'Risiko'} dalam ±${warn.monthsUntilThreshold} bln</div>`
+      : '';
+
     return `<div class="division-card ${statusClass}">
       <div class="div-name">${latest.division}</div>
       <div class="div-score">${latest.wellbeing.toFixed(1)}</div>
       <div class="div-status">${statusIcon} <span>${latest.status}</span></div>
       <div class="div-trend ${trendClass}">${trendIcon} ${delta !== null ? (delta > 0 ? '+' : '') + delta.toFixed(1) : ''}</div>
+      ${warnBadge}
     </div>`;
   }).join('');
 }
 
 /**
- * Render tabel risiko burnout.
+ * Render tabel risiko burnout + sub-bagian peringatan dini (C3).
  */
 function renderBurnoutTable() {
-  const { burnoutFlags } = state;
+  const { burnoutFlags, earlyWarnings } = state;
   const tbody = document.querySelector('#burnoutTable tbody');
   if (!tbody) return;
 
   const flagged = burnoutFlags.filter(f => f.flagged);
+  const criteriaLabels = { 1: 'Lembur >30 jam', 2: 'Stres ≥3,8', 3: 'Cuti <30%', 4: 'Skor turun ≥10' };
+
+  let html = '';
   if (flagged.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="4" class="empty-row">✅ Tidak ada divisi yang terflag risiko burnout saat ini.</td></tr>';
-    return;
+    html += '<tr><td colspan="4" class="empty-row">✅ Tidak ada divisi yang terflag risiko burnout saat ini.</td></tr>';
+  } else {
+    html += flagged.map(f => {
+      const criteriaText = f.criteria.map(c => criteriaLabels[c]).join(', ');
+      return `<tr>
+        <td><strong>${f.division}</strong></td>
+        <td>${f.latestScore?.toFixed(1) ?? '-'}</td>
+        <td>${criteriaText}</td>
+        <td class="reason-text">${f.reasons.join('<br>')}</td>
+      </tr>`;
+    }).join('');
   }
 
-  tbody.innerHTML = flagged.map(f => {
-    const criteriaLabels = {
-      1: 'Lembur >30 jam', 2: 'Stres ≥3,8', 3: 'Cuti <30%', 4: 'Skor turun ≥10'
-    };
-    const criteriaText = f.criteria.map(c => criteriaLabels[c]).join(', ');
-    return `<tr>
-      <td><strong>${f.division}</strong></td>
-      <td>${f.latestScore?.toFixed(1) ?? '-'}</td>
-      <td>${criteriaText}</td>
-      <td class="reason-text">${f.reasons.join('<br>')}</td>
-    </tr>`;
-  }).join('');
+  // C3: Sub-bagian Peringatan Dini di bawah tabel burnout
+  const activeWarnings = earlyWarnings.filter(w => w.warning);
+  html += `<tr class="early-warning-heading">
+    <td colspan="4"><strong>⚠ Peringatan Dini</strong> — divisi yang diperkirakan turun status dalam 3 bulan ke depan</td>
+  </tr>`;
+  if (activeWarnings.length === 0) {
+    html += '<tr><td colspan="4" class="empty-row">Tidak ada peringatan dini untuk periode ini.</td></tr>';
+  } else {
+    html += activeWarnings.map(w => {
+      const nextStatus = w.nextThreshold === 70 ? 'Waspada' : 'Risiko';
+      return `<tr class="early-warning-row">
+        <td><strong>${w.division}</strong></td>
+        <td>${w.currentScore.toFixed(1)}</td>
+        <td>Tren: ${w.slope.toFixed(2)} poin/bln</td>
+        <td class="reason-text">Diperkirakan masuk <strong>${nextStatus}</strong> dalam ±${w.monthsUntilThreshold} bulan</td>
+      </tr>`;
+    }).join('');
+  }
+
+  tbody.innerHTML = html;
 }
 
 /**
  * Render panel What-if.
+ * Fix A1: tampilkan "Tidak ada perubahan" saat delta ≈ 0, bulatkan 1 desimal.
  */
 function renderWhatIf() {
   const otReduction = parseInt(document.getElementById('sliderOT')?.value || 0);
@@ -209,8 +239,14 @@ function renderWhatIf() {
   }
 
   container.innerHTML = results.map(r => {
-    const arrow = r.delta > 0 ? '↑' : r.delta < 0 ? '↓' : '→';
-    const deltaClass = r.delta > 0 ? 'kpi-up' : r.delta < 0 ? 'kpi-down' : 'kpi-neutral';
+    // A1: Treat |Δ| < 0.05 as zero; show "Tidak ada perubahan" instead of ±0.0
+    const absD = Math.abs(r.delta);
+    const isZero = absD < 0.05;
+    const arrow = isZero ? '→' : r.delta > 0 ? '↑' : '↓';
+    const deltaClass = isZero ? 'kpi-neutral' : r.delta > 0 ? 'kpi-up' : 'kpi-down';
+    const deltaText = isZero
+      ? 'Tidak ada perubahan'
+      : (r.delta > 0 ? '+' : '') + r.delta.toFixed(1);
     const statusChanged = r.beforeStatus !== r.afterStatus;
 
     return `<div class="whatif-row">
@@ -220,7 +256,7 @@ function renderWhatIf() {
         <span class="score">${r.beforeScore.toFixed(1)}</span>
         <span class="status-badge status-${r.beforeStatus.toLowerCase()}">${r.beforeStatus}</span>
       </div>
-      <div class="whatif-arrow ${deltaClass}">${arrow} ${r.delta > 0 ? '+' : ''}${r.delta.toFixed(1)}</div>
+      <div class="whatif-arrow ${deltaClass}">${arrow} ${deltaText}</div>
       <div class="whatif-after">
         <span class="label">Sesudah</span>
         <span class="score">${r.afterScore.toFixed(1)}</span>
@@ -255,6 +291,8 @@ function applyFilters() {
 
   state.divMonthData = Analytics.aggregateByDivisionMonth(state.filteredRows);
   state.burnoutFlags = Analytics.calcBurnoutFlags(state.divMonthData);
+  // C1-C2: Hitung peringatan dini setiap kali filter berubah
+  state.earlyWarnings = Analytics.calcEarlyWarnings(state.divMonthData);
 
   renderKPICards();
   renderDivisionCards();
@@ -346,6 +384,8 @@ window.state = state;
 
 /**
  * Posting insights otomatis ke chat jika datanya berubah.
+ * C4: sertakan peringatan dini jika ada.
+ * Fix A4: hapus tanda kutip di sekitar kata "bantuan".
  * @param {boolean} isWelcome - true saat pertama load (sertakan sapaan)
  */
 function postAutoInsights(isWelcome) {
@@ -355,16 +395,17 @@ function postAutoInsights(isWelcome) {
   if (!isWelcome && key === state.lastInsightKey) return;
   state.lastInsightKey = key;
 
-  const insights = Analytics.calcAutoInsights(state.divMonthData, state.burnoutFlags);
+  // Teruskan earlyWarnings ke calcAutoInsights agar tidak dihitung dua kali
+  const insights = Analytics.calcAutoInsights(state.divMonthData, state.burnoutFlags, state.earlyWarnings);
   const months = [...new Set(state.divMonthData.map(d => d.month))].sort();
   const lastMonth = months[months.length - 1];
 
   const prefix = isWelcome
-    ? `👋 **Halo! Saya PulseHR Agent.**\n\nData sudah dimuat. Berikut **3 insight otomatis** untuk periode ${months[0]} – ${lastMonth}:\n\n`
+    ? `👋 **Halo! Saya PulseHR Agent.**\n\nData sudah dimuat. Berikut insight otomatis untuk periode ${months[0]} – ${lastMonth}:\n\n`
     : `🔄 **Insight diperbarui** untuk filter aktif (${months[0]} – ${lastMonth}):\n\n`;
 
   const body = insights.map((ins, i) => `${i + 1}. ${ins}`).join('\n\n');
-  const footer = `\n\nKetik **bantuan** untuk melihat semua kemampuan agent, atau klik pertanyaan di bawah.`;
+  const footer = `\n\nKetik bantuan untuk melihat semua kemampuan agent, atau klik pertanyaan di bawah.`;
 
   appendMessage('agent', prefix + body + footer);
 }
@@ -557,12 +598,19 @@ function setupEventListeners() {
     postAutoInsights(false);
   });
 
-  // Mobile chat toggle
+  // A5: Mobile chat toggle — FAB opens the panel; ✕ closes it
+  const agentSidebar = document.getElementById('agentSidebar');
+  const chatFab = document.getElementById('chatFab');
   document.getElementById('chatFab')?.addEventListener('click', () => {
-    document.getElementById('agentSidebar')?.classList.toggle('chat-open');
+    agentSidebar?.classList.add('chat-open');
+    chatFab?.setAttribute('aria-expanded', 'true');
+    // Fokus ke input chat saat dibuka
+    setTimeout(() => document.getElementById('chatInput')?.focus(), 350);
   });
   document.getElementById('chatFabClose')?.addEventListener('click', () => {
-    document.getElementById('agentSidebar')?.classList.remove('chat-open');
+    agentSidebar?.classList.remove('chat-open');
+    chatFab?.setAttribute('aria-expanded', 'false');
+    chatFab?.focus();
   });
 }
 

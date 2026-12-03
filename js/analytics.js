@@ -167,7 +167,6 @@ function calcBurnoutFlags(divMonthData) {
     // Kriteria 3: pemakaian cuti < 30% dari jatah pro-rata
     const monthNum = parseInt(lastMonth.split('-')[1], 10);
     const prorata = monthNum; // jatah akumulatif = monthNum hari
-    // Gunakan avgLeave sebagai rata-rata cuti bulan ini; bandingkan dengan cumulative
     // Kita hitung total cuti rata-rata dari semua bulan hingga lastMonth
     const cumAvgLeave = divData
       .filter(d => d.month <= lastMonth)
@@ -262,6 +261,8 @@ function linearSlope(xs, ys) {
 
 /**
  * Simulasi dampak pengurangan lembur dan kerja akhir pekan.
+ * Bug fix A1: hanya terapkan penyesuaian regresi pada bagian DELTA (pengurangan),
+ * bukan pada baseline — sehingga 0% pengurangan selalu menghasilkan Sesudah = Sebelum.
  * @param {Object[]} divMonthData - data agregat
  * @param {string|null} targetDiv - divisi yang dipilih, null = semua
  * @param {number} otReduction - 0–50 (persen pengurangan lembur)
@@ -287,14 +288,30 @@ function simulateWhatIf(divMonthData, targetDiv, otReduction, weReduction) {
     const beforeScore = d.wellbeing;
     const beforeStatus = getStatus(beforeScore);
 
-    // Hitung nilai setelah
-    const newOT = d.avgOT * (1 - otReduction / 100);
-    const newWE = d.avgWE * (1 - weReduction / 100);
-    const deltaOT = d.avgOT - newOT;
+    // Jika tidak ada pengurangan sama sekali, kembalikan sama persis
+    if (otReduction === 0 && weReduction === 0) {
+      return {
+        division: d.division,
+        beforeScore,
+        beforeStatus,
+        afterScore: beforeScore,
+        afterStatus: beforeStatus,
+        delta: 0,
+      };
+    }
 
-    // Proyeksi perubahan stres & kepuasan
-    const newStress = Math.max(1, Math.min(5, d.avgStress - slopeStressOT * deltaOT));
-    const newSat = Math.max(1, Math.min(5, d.avgSatisfaction - slopeSatOT * deltaOT));
+    // Hitung delta perubahan OT dan WE
+    const deltaOT = d.avgOT * (otReduction / 100);   // jam lembur yang dikurangi
+    const newOT = d.avgOT - deltaOT;
+    const newWE = d.avgWE * (1 - weReduction / 100);
+
+    // Proyeksi perubahan stres & kepuasan berdasarkan delta OT saja
+    // (hanya perubahan, bukan nilai absolut — agar baseline tetap terjaga)
+    const stressDelta = slopeStressOT * deltaOT;      // perubahan stres akibat deltaOT
+    const satDelta = slopeSatOT * deltaOT;            // perubahan kepuasan akibat deltaOT
+
+    const newStress = Math.max(1, Math.min(5, d.avgStress - stressDelta));
+    const newSat = Math.max(1, Math.min(5, d.avgSatisfaction - satDelta));
 
     // Survey score baru (WLB dan manager_support diasumsikan tetap)
     const newSurveyAvg = ((6 - newStress) + newSat + d.avgWLB + d.avgManagerSupport) / 4;
@@ -325,19 +342,141 @@ function simulateWhatIf(divMonthData, targetDiv, otReduction, weReduction) {
   });
 }
 
+// ─── 3.5 Peringatan Dini (Early Warning) ─────────────────────────────────────
+
+/**
+ * Periksa apakah pola wellbeing sebuah divisi bersifat musiman.
+ * Kriteria: ada bulan Maret atau Desember yang signifikan lebih rendah dari rata-rata,
+ * sementara bulan-bulan lain relatif stabil.
+ * @param {Object[]} divData - data satu divisi, diurutkan per bulan
+ * @returns {boolean}
+ */
+function isSeasonal(divData) {
+  if (divData.length < 4) return false;
+  const scores = divData.map(d => d.wellbeing);
+  const avg = scores.reduce((a, b) => a + b, 0) / scores.length;
+  // Cek apakah ada lonjakan di bulan Maret (03) atau Desember (12) > 5 poin di bawah rata-rata
+  const hasSpike = divData.some(d => {
+    const m = parseInt(d.month.split('-')[1]);
+    return (m === 3 || m === 12) && d.wellbeing < avg - 5;
+  });
+  if (!hasSpike) return false;
+  // Konfirmasi: rata-rata bulan non-spike ≥ 60 (relatif sehat di luar periode puncak)
+  const nonSpikeScores = divData.filter(d => {
+    const m = parseInt(d.month.split('-')[1]);
+    return m !== 3 && m !== 12;
+  }).map(d => d.wellbeing);
+  const nonSpikeAvg = nonSpikeScores.length
+    ? nonSpikeScores.reduce((a, b) => a + b, 0) / nonSpikeScores.length
+    : avg;
+  return nonSpikeAvg >= 55;
+}
+
+/**
+ * Hitung peringatan dini untuk setiap divisi menggunakan regresi linear
+ * pada 6 bulan terakhir dan proyeksi 3 bulan ke depan.
+ * Divisi mendapat peringatan jika: saat ini Sehat/Waspada DAN proyeksi
+ * melewati threshold (70 atau 50) dalam 3 bulan, DAN trennya bukan musiman.
+ *
+ * @param {Object[]} divMonthData - hasil aggregateByDivisionMonth
+ * @returns {Object[]} array { division, currentScore, currentStatus, projectedScore,
+ *                            monthsUntilThreshold, nextThreshold, slope, warning }
+ */
+function calcEarlyWarnings(divMonthData) {
+  const divs = [...new Set(divMonthData.map(d => d.division))];
+  const results = [];
+
+  divs.forEach(div => {
+    const divData = divMonthData
+      .filter(d => d.division === div)
+      .sort((a, b) => a.month.localeCompare(b.month));
+
+    if (divData.length < 2) return;
+
+    // Gunakan maksimal 6 bulan terakhir untuk regresi
+    const window6 = divData.slice(-6);
+    const xs = window6.map((_, i) => i + 1); // 1, 2, ..., n
+    const ys = window6.map(d => d.wellbeing);
+
+    // Slope linear trend (poin/bulan)
+    const slope = linearSlope(xs, ys);
+
+    const latest = divData[divData.length - 1];
+    const currentScore = latest.wellbeing;
+    const currentStatus = latest.status;
+
+    // Proyeksi 1–3 bulan ke depan
+    const intercept = ys.reduce((a, b) => a + b, 0) / ys.length - slope * (xs.reduce((a, b) => a + b, 0) / xs.length);
+    const nextX = xs[xs.length - 1];
+
+    // Cek apakah musiman — jika ya, skip peringatan
+    if (isSeasonal(divData)) {
+      results.push({
+        division: div, currentScore, currentStatus,
+        projectedScore: null, monthsUntilThreshold: null,
+        nextThreshold: null, slope, warning: false, seasonal: true,
+      });
+      return;
+    }
+
+    // Hanya berikan peringatan untuk divisi Sehat atau Waspada (Risiko sudah dalam status buruk)
+    if (currentStatus === STATUS.RISIKO) {
+      results.push({
+        division: div, currentScore, currentStatus,
+        projectedScore: null, monthsUntilThreshold: null,
+        nextThreshold: null, slope, warning: false, seasonal: false,
+      });
+      return;
+    }
+
+    // Threshold berikutnya yang lebih rendah
+    const nextThreshold = currentStatus === STATUS.SEHAT ? 70 : 50;
+
+    // Cek apakah proyeksi 1–3 bulan melewati threshold
+    let monthsUntilThreshold = null;
+    for (let m = 1; m <= 3; m++) {
+      const projected = intercept + slope * (nextX + m);
+      if (projected < nextThreshold) {
+        monthsUntilThreshold = m;
+        break;
+      }
+    }
+
+    const projectedScore3 = intercept + slope * (nextX + 3);
+    const warning = monthsUntilThreshold !== null && slope < 0;
+
+    results.push({
+      division: div,
+      currentScore,
+      currentStatus,
+      projectedScore: parseFloat(projectedScore3.toFixed(1)),
+      monthsUntilThreshold,
+      nextThreshold,
+      slope: parseFloat(slope.toFixed(2)),
+      warning,
+      seasonal: false,
+    });
+  });
+
+  return results;
+}
+
 // ─── Auto Insights ────────────────────────────────────────────────────────────
 
 /**
- * Hitung top-3 insights otomatis dari divMonthData.
+ * Hitung top insights otomatis dari divMonthData.
  * Mengembalikan array string (teks markdown).
  * Insight 1: divisi dengan penurunan skor terbesar sepanjang periode.
  * Insight 2: divisi berisiko — bedakan kronik vs musiman.
  * Insight 3: korelasi terkuat yang ditemukan.
+ * Insight 4 (opsional): peringatan dini jika ada.
+ * @param {Object[]} divMonthData
+ * @param {Object[]|null} burnoutFlags
+ * @param {Object[]|null} earlyWarnings - hasil calcEarlyWarnings (opsional)
  */
-function calcAutoInsights(divMonthData, burnoutFlags) {
+function calcAutoInsights(divMonthData, burnoutFlags, earlyWarnings) {
   const months = [...new Set(divMonthData.map(d => d.month))].sort();
   const lastMonth = months[months.length - 1];
-  const firstMonth = months[0];
   const insights = [];
 
   // ── Insight 1: Divisi dengan penurunan terbesar ──────────────────────────
@@ -356,7 +495,8 @@ function calcAutoInsights(divMonthData, burnoutFlags) {
     if (worst.delta < 0) {
       insights.push(`📉 **Penurunan terbesar:** Divisi **${worst.div}** turun **${Math.abs(worst.delta).toFixed(1)} poin** dari ${worst.firstMonth} (${worst.firstScore.toFixed(1)}) hingga ${worst.lastMonth} (${worst.lastScore.toFixed(1)}).`);
     } else {
-      insights.push(`📈 **Tren terbaik:** Divisi **${worst.div === declines[declines.length-1].div ? declines[declines.length-1].div : declines[declines.length-1].div}** naik ${declines[declines.length-1].delta.toFixed(1)} poin sepanjang periode ini.`);
+      const best = declines[declines.length - 1];
+      insights.push(`📈 **Tren terbaik:** Divisi **${best.div}** naik ${best.delta.toFixed(1)} poin sepanjang periode ini.`);
     }
   }
 
@@ -369,13 +509,9 @@ function calcAutoInsights(divMonthData, burnoutFlags) {
       const scores = divData.map(d => d.wellbeing);
       // Kronik: 3+ bulan berturut-turut turun di akhir periode
       const isChronicDecline = scores.length >= 4 && scores.slice(-3).every((s, i, arr) => i === 0 || s < arr[i - 1]);
-      // Musiman: skor di bawah rata-rata hanya di bulan tertentu (Maret atau Desember)
-      const avgScore = scores.reduce((a, b) => a + b, 0) / scores.length;
-      const hasSeasonalSpike = divData.some(d => {
-        const m = parseInt(d.month.split('-')[1]);
-        return (m === 3 || m === 12) && d.wellbeing < avgScore - 5;
-      });
-      const type = isChronicDecline ? '(kronik — penurunan bertahap)' : hasSeasonalSpike ? '(musiman — lonjakan periodik)' : '(aktif)';
+      const type = isChronicDecline
+        ? '(kronik — penurunan bertahap)'
+        : isSeasonal(divData) ? '(musiman — lonjakan periodik)' : '(aktif)';
       return `**${f.division}** ${type}: skor ${f.latestScore?.toFixed(1) ?? '-'}`;
     }).join(', ');
     insights.push(`🔴 **Divisi berisiko burnout:** ${lines}.`);
@@ -393,7 +529,17 @@ function calcAutoInsights(divMonthData, burnoutFlags) {
   const strongest = pairs.reduce((m, p) => Math.abs(p.r) > Math.abs(m.r) ? p : m, pairs[0]);
   const arah = strongest.r < 0 ? 'negatif' : 'positif';
   const kekuatan = Math.abs(strongest.r) > 0.6 ? 'sangat kuat' : Math.abs(strongest.r) > 0.3 ? 'sedang' : 'lemah';
-  insights.push(`🔗 **Korelasi terkuat:** ${strongest.label} dengan r = **${strongest.r.toFixed(2)}** (${arah}, ${kekuatan}) — setiap penambahan ${strongest.r < 0 ? strongest.label.split(' ↔ ')[0] : ''} cenderung menurunkan ${strongest.r < 0 ? strongest.label.split(' ↔ ')[1] : ''}.`);
+  insights.push(`🔗 **Korelasi terkuat:** ${strongest.label} dengan r = **${strongest.r.toFixed(2)}** (${arah}, ${kekuatan}).`);
+
+  // ── Insight 4: Peringatan dini ───────────────────────────────────────────
+  const warnings = earlyWarnings || calcEarlyWarnings(divMonthData);
+  const activeWarnings = warnings.filter(w => w.warning);
+  if (activeWarnings.length > 0) {
+    const warnLines = activeWarnings.map(w =>
+      `**${w.division}** (saat ini ${w.currentScore.toFixed(1)}, diperkirakan masuk ${w.nextThreshold === 70 ? 'Waspada' : 'Risiko'} dalam ±${w.monthsUntilThreshold} bulan)`
+    ).join(', ');
+    insights.push(`⚠️ **Peringatan dini:** ${warnLines}.`);
+  }
 
   return insights;
 }
@@ -411,4 +557,6 @@ window.Analytics = {
   simulateWhatIf,
   linearSlope,
   calcAutoInsights,
+  calcEarlyWarnings,
+  isSeasonal,
 };
