@@ -391,12 +391,25 @@ input[type="month"]:focus, select:focus { outline: 2px solid var(--accent); outl
   color: var(--risiko); margin-left: 1px;
 }
 
-/* Trend arrow in the avg column */
+/* Trend arrow in the avg column.
+   Gunakan class hm-arrow-* (bukan trend-up/down dari division cards)
+   agar warna tidak bentrok dengan background hm-sehat/waspada/risiko. */
 .hm-trend-arrow {
   display: inline-block; margin-left: 3px;
-  font-size: 0.8rem; font-weight: 700;
+  font-size: 0.75rem; font-weight: 700;
   vertical-align: middle;
+  /* Warna di-override oleh class hm-arrow-* di bawah */
 }
+
+/* Hitam/putih kontras tinggi di atas background apa pun (baik/buruk/netral) */
+.hm-arrow-good    { color: #0a5c38; }  /* hijau tua — kontras di bg hijau muda */
+.hm-arrow-bad     { color: #7f1d1d; }  /* merah tua — kontras di bg merah muda */
+.hm-arrow-neutral { color: #374151; }  /* abu gelap — kontras di semua bg */
+
+/* Dark mode overrides */
+.dark .hm-arrow-good    { color: #bbf7d0; }  /* hijau muda — kontras di bg hijau tua gelap */
+.dark .hm-arrow-bad     { color: #fecaca; }  /* merah muda — kontras di bg merah tua gelap */
+.dark .hm-arrow-neutral { color: #d1d5db; }  /* abu muda */
 
 /* Heatmap Legend */
 .heatmap-legend { display: flex; gap: 1rem; align-items: center; margin-top: 0.75rem; flex-wrap: wrap; font-size: 0.8rem; }

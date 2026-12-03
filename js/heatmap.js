@@ -244,11 +244,12 @@ function render(divMonthData) {
       >${displayVal}${dropMarker}</td>`;
     });
 
-    // Kolom rata-rata + tren (A3: gunakan slope regresi linear, bukan first vs last)
+    // Kolom rata-rata + tren (A3: slope regresi linear; tidak ada teks "mus." langsung di arrow).
+    // Gunakan class hm-arrow-* sendiri agar tidak bentrok dengan trend-up/down dari division cards.
     const avg = values.length > 0 ? values.reduce((a, b) => a + b, 0) / values.length : null;
     let trendArrow = '';
-    let trendClass = '';
-    let seasonalLabel = '';
+    let trendArrowClass = 'hm-arrow-neutral'; // selalu gunakan class khusus heatmap
+    let isSeasonal = false;
 
     if (values.length >= 2) {
       // Hitung slope regresi linear atas semua nilai dalam periode
@@ -263,42 +264,47 @@ function render(divMonthData) {
       }
       const slope = den === 0 ? 0 : num / den; // poin per bulan
 
-      // Periksa apakah pola musiman (hanya relevan untuk Wellbeing)
-      if (metric.key === 'wellbeing') {
-        const divDataForSeason = lastDivMonthData
+      // Deteksi pola musiman (hanya relevan untuk Wellbeing)
+      if (metric.key === 'wellbeing' && window.Analytics) {
+        const divDataAll = lastDivMonthData
           ? lastDivMonthData.filter(d => d.division === div)
           : [];
-        if (divDataForSeason.length >= 4 && window.Analytics && Analytics.isSeasonal(divDataForSeason)) {
-          trendArrow = '→';
-          trendClass = 'trend-neutral';
-          seasonalLabel = ' mus.'; // label "musiman" pendek
+        if (divDataAll.length >= 4 && Analytics.isSeasonal(divDataAll)) {
+          isSeasonal = true;
         }
       }
 
-      // Jika bukan musiman, gunakan slope untuk menentukan arah
-      if (!seasonalLabel) {
+      if (isSeasonal) {
+        // Musiman → tampilkan stabil (→), tooltip akan menjelaskan via title
+        trendArrow = '→';
+        trendArrowClass = 'hm-arrow-neutral';
+      } else {
         // Threshold: ±0.5 poin/bulan = stabil
         const SLOPE_THRESHOLD = 0.5;
         const isUp = slope > SLOPE_THRESHOLD;
         const isDown = slope < -SLOPE_THRESHOLD;
         if (isUp) {
-          trendArrow = metric.higher ? '↑' : '↓';
-          trendClass = metric.higher ? 'trend-up' : 'trend-down';
+          // Naik: baik untuk "higher is better", buruk untuk "lower is better"
+          trendArrow = '↑';
+          trendArrowClass = metric.higher ? 'hm-arrow-good' : 'hm-arrow-bad';
         } else if (isDown) {
-          trendArrow = metric.higher ? '↓' : '↑';
-          trendClass = metric.higher ? 'trend-down' : 'trend-up';
+          // Turun: buruk untuk "higher is better", baik untuk "lower is better"
+          trendArrow = '↓';
+          trendArrowClass = metric.higher ? 'hm-arrow-bad' : 'hm-arrow-good';
         } else {
           trendArrow = '→';
-          trendClass = 'trend-neutral';
+          trendArrowClass = 'hm-arrow-neutral';
         }
       }
     }
 
     if (avg !== null) {
       const avgColorClass = getColorClass(avg, metric);
+      // Atribut title pada span untuk menjelaskan "musiman" tanpa menampilkan teks ekstra
+      const arrowTitle = isSeasonal ? ' title="Tren musiman (lonjakan periodik)"' : '';
       html += `<td class="hm-td hm-avg ${avgColorClass}">
         ${avg.toFixed(metric.decimals)}${metric.unit}
-        <span class="${trendClass} hm-trend-arrow" aria-hidden="true">${trendArrow}${seasonalLabel}</span>
+        <span class="hm-trend-arrow ${trendArrowClass}" aria-hidden="true"${arrowTitle}>${trendArrow}</span>
       </td>`;
     } else {
       html += `<td class="hm-td hm-avg hm-empty">—</td>`;
